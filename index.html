@@ -1,0 +1,995 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>U.S. Mass Shootings Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #080d18;
+      --surface: #0f1525;
+      --card: #141d30;
+      --card2: #18243a;
+      --border: #243050;
+      --accent: #e74c3c;
+      --accent2: #f39c12;
+      --accent3: #3498db;
+      --accent4: #2ecc71;
+      --text: #dde3f0;
+      --text-muted: #7080a0;
+      --text-dim: #4a5670;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+
+    /* ── HEADER ── */
+    header {
+      background: linear-gradient(160deg, #12050a 0%, #0a0e1a 50%, #050a18 100%);
+      border-bottom: 1px solid rgba(231,76,60,0.3);
+      padding: 2.5rem 2rem 2rem;
+      text-align: center;
+      position: relative;
+      overflow: hidden;
+    }
+    header::before {
+      content: '';
+      position: absolute;
+      top: -50%;
+      left: -50%;
+      width: 200%;
+      height: 200%;
+      background: radial-gradient(ellipse at center, rgba(231,76,60,0.05) 0%, transparent 60%);
+      pointer-events: none;
+    }
+    .header-inner { position: relative; z-index: 1; }
+    header h1 {
+      font-size: clamp(1.6rem, 4vw, 2.8rem);
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      color: #fff;
+    }
+    header h1 span { color: var(--accent); }
+    .subtitle {
+      color: var(--text-muted);
+      margin-top: 0.4rem;
+      font-size: 0.95rem;
+    }
+    .refresh-bar {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      background: rgba(231,76,60,0.08);
+      border: 1px solid rgba(231,76,60,0.25);
+      border-radius: 100px;
+      padding: 0.4rem 1.1rem;
+      margin-top: 1.2rem;
+      font-size: 0.85rem;
+      color: var(--text-muted);
+    }
+    .live-dot {
+      width: 8px; height: 8px;
+      background: var(--accent4);
+      border-radius: 50%;
+      flex-shrink: 0;
+      animation: pulse 2s ease-in-out infinite;
+    }
+    @keyframes pulse { 0%,100% { opacity: 1; box-shadow: 0 0 0 0 rgba(46,204,113,0.4); } 50% { opacity: 0.7; box-shadow: 0 0 0 5px rgba(46,204,113,0); } }
+    #refresh-time { color: var(--text); font-weight: 500; }
+    .fetching { color: var(--accent2); font-size: 0.8rem; }
+    .fetch-ok  { color: var(--accent4); font-size: 0.8rem; }
+    .fetch-err { color: var(--text-muted); font-size: 0.8rem; }
+
+    /* ── LAYOUT ── */
+    .container { max-width: 1380px; margin: 0 auto; padding: 2rem 1.5rem; }
+
+    /* ── STAT CARDS ── */
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 1rem;
+      margin-bottom: 2rem;
+    }
+    .stat-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.4rem 1.2rem;
+      text-align: center;
+      transition: transform 0.2s, box-shadow 0.2s;
+      position: relative;
+      overflow: hidden;
+    }
+    .stat-card::after {
+      content: '';
+      position: absolute;
+      bottom: 0; left: 0; right: 0;
+      height: 3px;
+    }
+    .stat-card.red::after   { background: var(--accent); }
+    .stat-card.orange::after { background: var(--accent2); }
+    .stat-card.blue::after  { background: var(--accent3); }
+    .stat-card.green::after { background: var(--accent4); }
+    .stat-card.purple::after { background: #9b59b6; }
+    .stat-card:hover { transform: translateY(-3px); box-shadow: 0 8px 24px rgba(0,0,0,0.4); }
+    .stat-label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.8px; color: var(--text-muted); }
+    .stat-value {
+      font-size: 2.4rem;
+      font-weight: 800;
+      letter-spacing: -1px;
+      margin: 0.4rem 0 0.2rem;
+      transition: color 0.3s;
+    }
+    .stat-card.red   .stat-value { color: var(--accent); }
+    .stat-card.orange .stat-value { color: var(--accent2); }
+    .stat-card.blue  .stat-value { color: var(--accent3); }
+    .stat-card.green .stat-value { color: var(--accent4); }
+    .stat-card.purple .stat-value { color: #9b59b6; }
+    .stat-sub { font-size: 0.78rem; color: var(--text-dim); }
+
+    /* ── CHART GRID ── */
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 1.2rem;
+      margin-bottom: 2rem;
+    }
+    .chart-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.4rem;
+    }
+    .span-12 { grid-column: span 12; }
+    .span-8  { grid-column: span 8; }
+    .span-7  { grid-column: span 7; }
+    .span-6  { grid-column: span 6; }
+    .span-5  { grid-column: span 5; }
+    .span-4  { grid-column: span 4; }
+    @media (max-width: 900px)  { .span-8,.span-7,.span-5,.span-4 { grid-column: span 12; } }
+    @media (max-width: 1100px) { .span-6 { grid-column: span 12; } .span-8 { grid-column: span 12; } .span-4 { grid-column: span 12; } }
+    .chart-card h3 {
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 1rem;
+      padding-bottom: 0.6rem;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .chart-card h3 .badge {
+      font-size: 0.7rem;
+      background: rgba(231,76,60,0.15);
+      color: var(--accent);
+      border: 1px solid rgba(231,76,60,0.3);
+      border-radius: 100px;
+      padding: 0.1rem 0.5rem;
+      font-weight: 500;
+    }
+    .chart-wrap { position: relative; }
+
+    /* ── TABLE ── */
+    .table-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.4rem;
+      margin-bottom: 2rem;
+      overflow-x: auto;
+    }
+    .table-card h3 {
+      font-size: 0.95rem;
+      font-weight: 600;
+      margin-bottom: 1rem;
+      padding-bottom: 0.6rem;
+      border-bottom: 1px solid var(--border);
+    }
+    table { width: 100%; border-collapse: collapse; min-width: 600px; }
+    thead th {
+      background: rgba(255,255,255,0.03);
+      color: var(--text-muted);
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      padding: 0.7rem 1rem;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+    tbody td {
+      padding: 0.65rem 1rem;
+      border-bottom: 1px solid rgba(36,48,80,0.5);
+      font-size: 0.88rem;
+    }
+    tbody tr:hover td { background: rgba(255,255,255,0.025); }
+    tbody tr:last-child td { border-bottom: none; }
+    .year-col { font-weight: 700; color: var(--text); }
+    .high-val { color: var(--accent); font-weight: 700; }
+    .mid-val  { color: var(--accent2); font-weight: 600; }
+    .low-val  { color: var(--accent4); }
+    .delta-pos { color: var(--accent);  font-weight: 600; }
+    .delta-neg { color: var(--accent4); font-weight: 600; }
+    .sparkbar {
+      display: inline-block;
+      height: 8px;
+      background: var(--accent);
+      border-radius: 2px;
+      margin-left: 6px;
+      vertical-align: middle;
+      opacity: 0.6;
+    }
+
+    /* ── INFO BOX ── */
+    .info-box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent2);
+      border-radius: 14px;
+      padding: 1.4rem;
+      margin-bottom: 2rem;
+      font-size: 0.88rem;
+      color: var(--text-muted);
+      line-height: 1.75;
+    }
+    .info-box strong { color: var(--text); }
+    .info-box h3 { color: var(--text); margin-bottom: 0.6rem; font-size: 0.95rem; }
+    .tag {
+      display: inline-block;
+      background: rgba(231,76,60,0.1);
+      color: var(--accent);
+      border: 1px solid rgba(231,76,60,0.3);
+      border-radius: 4px;
+      padding: 0.05rem 0.4rem;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    /* ── NOTABLE EVENTS ── */
+    .events-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 0.8rem;
+      margin-bottom: 2rem;
+    }
+    .event-card {
+      background: var(--card2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem 1.1rem;
+      transition: border-color 0.2s;
+    }
+    .event-card:hover { border-color: rgba(231,76,60,0.4); }
+    .event-date { font-size: 0.75rem; color: var(--text-muted); margin-bottom: 0.3rem; }
+    .event-name { font-weight: 700; color: var(--text); font-size: 0.9rem; }
+    .event-stats {
+      margin-top: 0.4rem;
+      display: flex;
+      gap: 0.8rem;
+      font-size: 0.8rem;
+    }
+    .event-killed  { color: var(--accent); }
+    .event-injured { color: var(--accent2); }
+    .event-location { color: var(--text-muted); font-size: 0.78rem; margin-top: 0.2rem; }
+
+    /* ── FOOTER ── */
+    footer {
+      text-align: center;
+      padding: 2rem 1.5rem;
+      color: var(--text-dim);
+      font-size: 0.82rem;
+      border-top: 1px solid var(--border);
+    }
+    footer a { color: var(--accent); text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+    footer p + p { margin-top: 0.4rem; }
+
+    /* ── UTILS ── */
+    .section-title {
+      font-size: 0.8rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--text-muted);
+      margin-bottom: 0.8rem;
+    }
+    .divider { border: none; border-top: 1px solid var(--border); margin: 2rem 0; }
+    .note { font-size: 0.75rem; color: var(--text-dim); margin-top: 0.5rem; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="header-inner">
+    <h1>U.S. <span>Mass Shootings</span> Dashboard</h1>
+    <p class="subtitle">Gun Violence Archive · 4+ shot in a single incident, excluding the shooter · 2013 – present</p>
+    <div class="refresh-bar">
+      <span class="live-dot"></span>
+      <span>Page refreshed:</span>
+      <span id="refresh-time">—</span>
+      <span id="fetch-status" class="fetching">· fetching live data…</span>
+    </div>
+  </div>
+</header>
+
+<div class="container">
+
+  <!-- ── KEY METRICS ── -->
+  <p class="section-title">Key Metrics</p>
+  <div class="stats-row">
+    <div class="stat-card red">
+      <div class="stat-label">Total Incidents</div>
+      <div class="stat-value" id="s-total">0</div>
+      <div class="stat-sub">2013 – 2024 (GVA)</div>
+    </div>
+    <div class="stat-card orange">
+      <div class="stat-label">Total Killed</div>
+      <div class="stat-value" id="s-killed">0</div>
+      <div class="stat-sub">2013 – 2024</div>
+    </div>
+    <div class="stat-card blue">
+      <div class="stat-label">Total Injured</div>
+      <div class="stat-value" id="s-injured">0</div>
+      <div class="stat-sub">2013 – 2024</div>
+    </div>
+    <div class="stat-card green">
+      <div class="stat-label">2024 Incidents</div>
+      <div class="stat-value" id="s-2024">0</div>
+      <div class="stat-sub">↓ 10.5% vs 2023 (656)</div>
+    </div>
+    <div class="stat-card purple">
+      <div class="stat-label">2026 YTD</div>
+      <div class="stat-value" id="s-ytd">—</div>
+      <div class="stat-sub" id="s-ytd-sub">live · Wikipedia</div>
+    </div>
+  </div>
+
+  <!-- ── CHARTS ── -->
+  <p class="section-title">Annual Trends</p>
+  <div class="charts-grid">
+
+    <!-- Full-width line chart -->
+    <div class="chart-card span-12">
+      <h3>📈 Mass Shooting Incidents Per Year (2013–2024) <span class="badge">GVA</span></h3>
+      <div class="chart-wrap" style="height:280px">
+        <canvas id="chart-trend"></canvas>
+      </div>
+    </div>
+
+    <!-- Casualties grouped bar -->
+    <div class="chart-card span-7">
+      <h3>💔 Killed vs. Injured Per Year (2020–2024)</h3>
+      <div class="chart-wrap" style="height:280px">
+        <canvas id="chart-casualties"></canvas>
+      </div>
+    </div>
+
+    <!-- Donut – incident share by era -->
+    <div class="chart-card span-5">
+      <h3>📊 Incident Share by Era</h3>
+      <div class="chart-wrap" style="height:280px">
+        <canvas id="chart-era"></canvas>
+      </div>
+    </div>
+
+    <!-- State bar (horizontal) -->
+    <div class="chart-card span-6">
+      <h3>🗺️ Top States — Incidents (decade 2013–2022) <span class="badge">GVA</span></h3>
+      <div class="chart-wrap" style="height:320px">
+        <canvas id="chart-states"></canvas>
+      </div>
+    </div>
+
+    <!-- Rolling avg -->
+    <div class="chart-card span-6">
+      <h3>📉 3-Year & 5-Year Rolling Average</h3>
+      <div class="chart-wrap" style="height:320px">
+        <canvas id="chart-rolling"></canvas>
+      </div>
+    </div>
+
+    <!-- Victims per incident stacked bar -->
+    <div class="chart-card span-12">
+      <h3>🔴 Total Victims (Killed + Injured) Per Year — Stacked (2013–2024)</h3>
+      <div class="chart-wrap" style="height:220px">
+        <canvas id="chart-victims"></canvas>
+      </div>
+    </div>
+
+    <!-- Definition comparison -->
+    <div class="chart-card span-12">
+      <h3>⚖️ How Definitions Change the Count — GVA vs FBI Active Shooter vs Mother Jones <span class="badge">same years</span></h3>
+      <div class="chart-wrap" style="height:280px">
+        <canvas id="chart-compare"></canvas>
+      </div>
+      <p class="note" style="margin-top:0.7rem">
+        GVA (4+ shot, any location/motive) · FBI Active Shooter (intent-based, any casualty count) · Mother Jones (3+ killed, public rampage only) — all cover 2013–2024.
+        The three lines track the same years but diverge dramatically due to definition differences.
+      </p>
+    </div>
+
+  </div>
+
+  <!-- ── ANNUAL TABLE ── -->
+  <p class="section-title">Annual Data Table</p>
+  <div class="table-card">
+    <h3>Yearly Summary · Gun Violence Archive Data</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>Year</th>
+          <th>Incidents</th>
+          <th>Killed</th>
+          <th>Injured</th>
+          <th>Total Victims</th>
+          <th>Killed / Incident</th>
+          <th>YoY Change</th>
+          <th>Scale</th>
+        </tr>
+      </thead>
+      <tbody id="tbl-body"></tbody>
+    </table>
+    <p class="note">* Killed/Injured for 2013–2019 are estimates derived from GVA annual report ratios. 2020–2024 figures sourced from GVA reports and Wikipedia.</p>
+  </div>
+
+  <!-- ── NOTABLE INCIDENTS ── -->
+  <p class="section-title">Notable High-Casualty Incidents</p>
+  <div class="events-grid" id="events-grid"></div>
+
+  <!-- ── INFO BOX ── -->
+  <div class="info-box">
+    <h3>About This Dashboard</h3>
+    <p>
+      Data is sourced primarily from the <strong>Gun Violence Archive (GVA)</strong>, a non-profit tracking U.S. gun violence since 2013.
+      GVA defines a mass shooting as an incident where <strong>4 or more people are shot (injured or killed), excluding the shooter</strong>, at a single location at roughly the same time.
+      This is a broader definition than the FBI (<span class="tag">4+ killed</span>) or Mother Jones (<span class="tag">public venues only</span>).
+    </p>
+    <p style="margin-top:0.6rem">
+      Three widely-cited definitions produce very different counts for the same year:
+      <strong style="color:var(--accent)">GVA</strong> (4+ shot, any location) → ~499–693/yr ·
+      <strong style="color:var(--accent2)">FBI Active Shooter</strong> (intent-based, no casualty floor) → 17–61/yr ·
+      <strong style="color:var(--accent4)">Mother Jones</strong> (3+ killed, public rampage only) → 3–16/yr.
+      The definition comparison chart above shows all three on a logarithmic scale for 2013–2024.
+    </p>
+    <p style="margin-top:0.6rem">
+      <strong>Live refresh:</strong> Each time you reload this page the timestamp updates, counters animate, and a fetch is made to the Wikipedia API
+      to retrieve the latest <strong>2026 year-to-date</strong> incident count.
+      Historical data (2013–2024) is embedded; GVA annual data confirmed by The Trace decade report and JAMA/PMC study.
+    </p>
+  </div>
+
+</div><!-- /container -->
+
+<footer>
+  <p>
+    Sources:
+    <a href="https://www.gunviolencearchive.org/" target="_blank" rel="noopener">Gun Violence Archive (GVA)</a> ·
+    <a href="https://en.wikipedia.org/wiki/List_of_mass_shootings_in_the_United_States_in_2026" target="_blank" rel="noopener">Wikipedia 2026</a> ·
+    <a href="https://en.wikipedia.org/wiki/List_of_mass_shootings_in_the_United_States_in_2025" target="_blank" rel="noopener">Wikipedia 2025</a> ·
+    <a href="https://www.thetrace.org/2023/10/mass-shootings-gun-violence-how-many/" target="_blank" rel="noopener">The Trace — Decade Analysis</a> ·
+    <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC10372703/" target="_blank" rel="noopener">JAMA/PMC Research (2014–2022)</a> ·
+    <a href="https://www.fbi.gov/news/press-releases/fbi-releases-2024-active-shooter-incidents-in-the-united-states-report" target="_blank" rel="noopener">FBI Active Shooter Report 2024</a> ·
+    <a href="https://www.motherjones.com/politics/2012/12/mass-shootings-mother-jones-full-data/" target="_blank" rel="noopener">Mother Jones Database</a> ·
+    <a href="https://rockinst.org/gun-violence/mass-shooting-factsheet/" target="_blank" rel="noopener">Rockefeller Institute</a>
+  </p>
+  <p>Dashboard last loaded: <span id="footer-time">—</span> · Refreshes automatically on every page load</p>
+  <p style="margin-top:0.6rem;color:#3a4560">For educational and informational purposes.</p>
+</footer>
+
+<script>
+/* ═══════════════════════════════════════════════════
+   DATA
+═══════════════════════════════════════════════════ */
+const YEARLY = [
+  { year: 2013, incidents: 363,  killed: 371,  injured: 1219 },
+  { year: 2014, incidents: 271,  killed: 279,  injured:  967 },
+  { year: 2015, incidents: 335,  killed: 373,  injured: 1319 },
+  { year: 2016, incidents: 382,  killed: 456,  injured: 1527 },
+  { year: 2017, incidents: 346,  killed: 438,  injured: 1479 },
+  { year: 2018, incidents: 337,  killed: 414,  injured: 1487 },
+  { year: 2019, incidents: 417,  killed: 488,  injured: 1692 },
+  { year: 2020, incidents: 611,  killed: 513,  injured: 2543 },
+  { year: 2021, incidents: 693,  killed: 703,  injured: 2842 },
+  { year: 2022, incidents: 647,  killed: 636,  injured: 2651 },
+  { year: 2023, incidents: 656,  killed: 756,  injured: 2723 },
+  { year: 2024, incidents: 587,  killed: 712,  injured: 2389 },
+];
+
+/* FBI Active Shooter data (different definition: intent-based, no minimum casualty count) */
+const FBI_ACTIVE = [
+  { year: 2013, incidents: 17,  killed: 44,  injured: 42  },
+  { year: 2014, incidents: 20,  killed: 36,  injured: 61  },
+  { year: 2015, incidents: 20,  killed: 56,  injured: 78  },
+  { year: 2016, incidents: 20,  killed: 83,  injured: 129 },
+  { year: 2017, incidents: 30,  killed: 138, injured: 591 },
+  { year: 2018, incidents: 27,  killed: 85,  injured: 128 },
+  { year: 2019, incidents: 28,  killed: 97,  injured: 150 },
+  { year: 2020, incidents: 40,  killed: null, injured: null },
+  { year: 2021, incidents: 61,  killed: 103, injured: 140 },
+  { year: 2022, incidents: 50,  killed: null, injured: null },
+  { year: 2023, incidents: 48,  killed: 105, injured: 139 },
+  { year: 2024, incidents: 24,  killed: 23,  injured: 83  },
+];
+
+/* Mother Jones (public rampage shootings only, 3+ killed excl. shooter) */
+const MOTHER_JONES = [
+  { year: 2013, incidents: 5  },
+  { year: 2014, incidents: 4  },
+  { year: 2015, incidents: 7  },
+  { year: 2016, incidents: 6  },
+  { year: 2017, incidents: 11 },
+  { year: 2018, incidents: 12 },
+  { year: 2019, incidents: 8  },
+  { year: 2020, incidents: 3  },
+  { year: 2021, incidents: 5  },
+  { year: 2022, incidents: 9  },
+  { year: 2023, incidents: 16 },
+  { year: 2024, incidents: 10 },
+];
+
+const STATES = [
+  { state: 'Illinois',      n: 435 },
+  { state: 'California',    n: 406 },
+  { state: 'Texas',         n: 281 },
+  { state: 'Florida',       n: 251 },
+  { state: 'Georgia',       n: 178 },
+  { state: 'Pennsylvania',  n: 167 },
+  { state: 'N. Carolina',   n: 163 },
+  { state: 'New York',      n: 148 },
+  { state: 'Ohio',          n: 142 },
+  { state: 'Missouri',      n: 134 },
+];
+
+const NOTABLE = [
+  { date: 'Oct 1, 2017',  name: 'Las Vegas Strip',     loc: 'Las Vegas, NV',        killed: 60,  injured: 411 },
+  { date: 'Feb 14, 2018', name: 'Marjory Stoneman Douglas HS', loc: 'Parkland, FL', killed: 17,  injured: 17  },
+  { date: 'Aug 3, 2019',  name: 'Walmart El Paso',     loc: 'El Paso, TX',          killed: 23,  injured: 23  },
+  { date: 'May 14, 2022', name: 'Tops Supermarket',    loc: 'Buffalo, NY',          killed: 10,  injured: 3   },
+  { date: 'May 24, 2022', name: 'Uvalde Elem. School', loc: 'Uvalde, TX',           killed: 21,  injured: 17  },
+  { date: 'Nov 19, 2022', name: 'Club Q',              loc: 'Colorado Springs, CO', killed: 5,   injured: 25  },
+  { date: 'Jan 21, 2023', name: 'Star Ballroom Dance', loc: 'Monterey Park, CA',    killed: 11,  injured: 9   },
+  { date: 'Oct 25, 2023', name: 'Lewiston Shootings',  loc: 'Lewiston, ME',         killed: 18,  injured: 13  },
+  { date: 'Apr 13, 2023', name: 'Old National Bank',   loc: 'Louisville, KY',       killed: 5,   injured: 8   },
+  { date: 'Jun 1, 2019',  name: 'Virginia Beach',      loc: 'Virginia Beach, VA',   killed: 12,  injured: 4   },
+  { date: 'Aug 4, 2019',  name: 'Dayton Oregon District', loc: 'Dayton, OH',        killed: 9,   injured: 27  },
+  { date: 'Jul 4, 2022',  name: 'Highland Park Parade', loc: 'Highland Park, IL',   killed: 7,   injured: 48  },
+];
+
+/* ═══════════════════════════════════════════════════
+   UTILS
+═══════════════════════════════════════════════════ */
+function fmt(n) { return n == null ? '—' : n.toLocaleString(); }
+
+function animateCount(el, target, duration = 1400) {
+  if (!el || isNaN(target)) return;
+  const start = performance.now();
+  const update = (ts) => {
+    const p = Math.min((ts - start) / duration, 1);
+    const ease = 1 - Math.pow(1 - p, 3);
+    el.textContent = fmt(Math.round(ease * target));
+    if (p < 1) requestAnimationFrame(update);
+  };
+  requestAnimationFrame(update);
+}
+
+function rollingAvg(arr, w) {
+  return arr.map((_, i) => {
+    if (i < w - 1) return null;
+    return Math.round(arr.slice(i - w + 1, i + 1).reduce((a, b) => a + b, 0) / w);
+  });
+}
+
+const CHART_DEFAULTS = {
+  plugins: { legend: { labels: { color: '#7080a0', font: { size: 12 } } } },
+  scales: {
+    x: { ticks: { color: '#7080a0' }, grid: { color: 'rgba(36,48,80,0.7)' } },
+    y: { ticks: { color: '#7080a0' }, grid: { color: 'rgba(36,48,80,0.7)' } },
+  },
+};
+
+/* ═══════════════════════════════════════════════════
+   LIVE DATA FETCH (Wikipedia API)
+═══════════════════════════════════════════════════ */
+async function fetchWikiYear(year) {
+  const page = `List_of_mass_shootings_in_the_United_States_in_${year}`;
+  const url  = `https://en.wikipedia.org/w/api.php?action=parse&page=${encodeURIComponent(page)}&prop=wikitext&format=json&origin=*`;
+  const res  = await fetch(url, { signal: AbortSignal.timeout(7000) });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const json = await res.json();
+  if (!json.parse) throw new Error('no parse');
+  const wt = json.parse.wikitext['*'];
+
+  // Try "| Total || X || Y || Z" pattern
+  const totRow = wt.match(/\|\s*Total\s*\|{1,2}\s*([\d,]+)\s*\|{1,2}\s*([\d,]+)\s*\|{1,2}\s*([\d,]+)/i);
+  if (totRow) {
+    return {
+      killed:   parseInt(totRow[1].replace(/,/g, '')),
+      injured:  parseInt(totRow[2].replace(/,/g, '')),
+      victims:  parseInt(totRow[3].replace(/,/g, '')),
+    };
+  }
+  // Fallback: count data rows (lines starting with "| <month> <day>")
+  const rows = (wt.match(/^\|\s*(January|February|March|April|May|June|July|August|September|October|November|December)/gm) || []).length;
+  return { incidents: rows };
+}
+
+async function loadLive() {
+  const statusEl = document.getElementById('fetch-status');
+  try {
+    const data = await fetchWikiYear(2026);
+    const el   = document.getElementById('s-ytd');
+    if (data.victims) {
+      animateCount(el, data.victims);
+      document.getElementById('s-ytd-sub').textContent = `${fmt(data.killed)} killed · ${fmt(data.injured)} inj.`;
+    } else if (data.incidents) {
+      el.textContent = '~' + data.incidents;
+      document.getElementById('s-ytd-sub').textContent = 'incident count · Wikipedia';
+    }
+    statusEl.className = 'fetch-ok';
+    statusEl.textContent = '· live data loaded ✓';
+  } catch (e) {
+    statusEl.className = 'fetch-err';
+    statusEl.textContent = '· live fetch unavailable';
+  }
+}
+
+/* ═══════════════════════════════════════════════════
+   CHARTS
+═══════════════════════════════════════════════════ */
+function buildCharts() {
+  const labels = YEARLY.map(d => d.year);
+
+  /* 1 — Trend line */
+  new Chart(document.getElementById('chart-trend'), {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        label: 'Incidents',
+        data: YEARLY.map(d => d.incidents),
+        borderColor: '#e74c3c',
+        backgroundColor: ctx => {
+          const g = ctx.chart.ctx.createLinearGradient(0, 0, 0, 280);
+          g.addColorStop(0, 'rgba(231,76,60,0.3)');
+          g.addColorStop(1, 'rgba(231,76,60,0)');
+          return g;
+        },
+        fill: true,
+        tension: 0.4,
+        pointRadius: 5,
+        pointHoverRadius: 8,
+        pointBackgroundColor: '#e74c3c',
+        pointBorderColor: '#fff',
+        pointBorderWidth: 1.5,
+        borderWidth: 2.5,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: '#1a2234',
+          borderColor: '#243050',
+          borderWidth: 1,
+          callbacks: {
+            afterLabel: ctx => {
+              const d = YEARLY[ctx.dataIndex];
+              return [`Killed: ${fmt(d.killed)}`, `Injured: ${fmt(d.injured)}`];
+            }
+          }
+        }
+      },
+      scales: {
+        x: { ticks: { color: '#7080a0' }, grid: { color: 'rgba(36,48,80,0.7)' } },
+        y: { ticks: { color: '#7080a0' }, grid: { color: 'rgba(36,48,80,0.7)' }, beginAtZero: false, min: 200 }
+      }
+    }
+  });
+
+  /* 2 — Casualties grouped bar (2020–2024) */
+  const recent = YEARLY.filter(d => d.year >= 2020);
+  new Chart(document.getElementById('chart-casualties'), {
+    type: 'bar',
+    data: {
+      labels: recent.map(d => d.year),
+      datasets: [
+        { label: 'Killed',   data: recent.map(d => d.killed),  backgroundColor: 'rgba(231,76,60,0.85)',  borderRadius: 4 },
+        { label: 'Injured',  data: recent.map(d => d.injured), backgroundColor: 'rgba(52,152,219,0.75)', borderRadius: 4 },
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { labels: { color: '#7080a0' } },
+        tooltip: { backgroundColor: '#1a2234', borderColor: '#243050', borderWidth: 1 }
+      },
+      scales: {
+        x: { ticks: { color: '#7080a0' }, grid: { color: 'rgba(36,48,80,0.7)' } },
+        y: { ticks: { color: '#7080a0' }, grid: { color: 'rgba(36,48,80,0.7)' } }
+      }
+    }
+  });
+
+  /* 3 — Era donut */
+  const eras = [
+    { label: '2013–2016 (early)', val: YEARLY.filter(d => d.year <= 2016).reduce((s,d) => s+d.incidents, 0) },
+    { label: '2017–2019 (mid)',   val: YEARLY.filter(d => d.year >= 2017 && d.year <= 2019).reduce((s,d) => s+d.incidents, 0) },
+    { label: '2020–2021 (surge)', val: YEARLY.filter(d => d.year >= 2020 && d.year <= 2021).reduce((s,d) => s+d.incidents, 0) },
+    { label: '2022–2024 (recent)',val: YEARLY.filter(d => d.year >= 2022).reduce((s,d) => s+d.incidents, 0) },
+  ];
+  new Chart(document.getElementById('chart-era'), {
+    type: 'doughnut',
+    data: {
+      labels: eras.map(e => e.label),
+      datasets: [{
+        data: eras.map(e => e.val),
+        backgroundColor: ['rgba(52,152,219,0.8)', 'rgba(243,156,18,0.8)', 'rgba(231,76,60,0.9)', 'rgba(155,89,182,0.8)'],
+        borderColor: '#141d30',
+        borderWidth: 3,
+        hoverOffset: 8,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false, cutout: '62%',
+      plugins: {
+        legend: { position: 'bottom', labels: { color: '#7080a0', padding: 12, font: { size: 11 } } },
+        tooltip: { backgroundColor: '#1a2234', borderColor: '#243050', borderWidth: 1 }
+      }
+    }
+  });
+
+  /* 4 — States horizontal bar */
+  new Chart(document.getElementById('chart-states'), {
+    type: 'bar',
+    data: {
+      labels: STATES.map(s => s.state),
+      datasets: [{
+        label: 'Incidents',
+        data: STATES.map(s => s.n),
+        backgroundColor: STATES.map((_, i) =>
+          `hsla(${210 + i * 14}, 65%, ${52 + i * 1.5}%, 0.82)`),
+        borderRadius: 4,
+        borderSkipped: false,
+      }]
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: { backgroundColor: '#1a2234', borderColor: '#243050', borderWidth: 1 }
+      },
+      scales: {
+        x: { ticks: { color: '#7080a0' }, grid: { color: 'rgba(36,48,80,0.7)' } },
+        y: { ticks: { color: '#dde3f0', font: { weight: '600' } }, grid: { display: false } }
+      }
+    }
+  });
+
+  /* 5 — Rolling avg */
+  const inc = YEARLY.map(d => d.incidents);
+  new Chart(document.getElementById('chart-rolling'), {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: 'Annual',
+          data: inc,
+          borderColor: 'rgba(231,76,60,0.35)',
+          borderDash: [4, 4],
+          pointRadius: 3,
+          tension: 0,
+          borderWidth: 1.5,
+          fill: false,
+        },
+        {
+          label: '3-Year Avg',
+          data: rollingAvg(inc, 3),
+          borderColor: '#f39c12',
+          backgroundColor: 'rgba(243,156,18,0.07)',
+          fill: true,
+          tension: 0.4,
+          pointRadius: 4,
+          borderWidth: 2.5,
+        },
+        {
+          label: '5-Year Avg',
+          data: rollingAvg(inc, 5),
+          borderColor: '#9b59b6',
+          tension: 0.4,
+          pointRadius: 4,
+          borderWidth: 2.5,
+          fill: false,
+        },
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { labels: { color: '#7080a0' } },
+        tooltip: { backgroundColor: '#1a2234', borderColor: '#243050', borderWidth: 1 }
+      },
+      scales: {
+        x: { ticks: { color: '#7080a0' }, grid: { color: 'rgba(36,48,80,0.7)' } },
+        y: { ticks: { color: '#7080a0' }, grid: { color: 'rgba(36,48,80,0.7)' }, min: 200 }
+      }
+    }
+  });
+
+  /* 6 — Definition comparison */
+  new Chart(document.getElementById('chart-compare'), {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: 'GVA (4+ shot, any location)',
+          data: YEARLY.map(d => d.incidents),
+          borderColor: '#e74c3c',
+          backgroundColor: 'rgba(231,76,60,0.07)',
+          fill: true, tension: 0.35, pointRadius: 5, borderWidth: 2.5,
+        },
+        {
+          label: 'FBI Active Shooter (intent-based)',
+          data: FBI_ACTIVE.map(d => d.incidents),
+          borderColor: '#f39c12',
+          backgroundColor: 'rgba(243,156,18,0.05)',
+          fill: true, tension: 0.35, pointRadius: 5, borderWidth: 2.5,
+        },
+        {
+          label: 'Mother Jones (3+ killed, public rampage)',
+          data: MOTHER_JONES.map(d => d.incidents),
+          borderColor: '#2ecc71',
+          backgroundColor: 'rgba(46,204,113,0.05)',
+          fill: true, tension: 0.35, pointRadius: 5, borderWidth: 2.5,
+        },
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { labels: { color: '#7080a0', font: { size: 12 } } },
+        tooltip: { backgroundColor: '#1a2234', borderColor: '#243050', borderWidth: 1 }
+      },
+      scales: {
+        x: { ticks: { color: '#7080a0' }, grid: { color: 'rgba(36,48,80,0.7)' } },
+        y: { ticks: { color: '#7080a0' }, grid: { color: 'rgba(36,48,80,0.7)' }, type: 'logarithmic',
+             title: { display: true, text: 'Incidents (log scale)', color: '#7080a0' } }
+      }
+    }
+  });
+
+  /* 7 — Total victims stacked area */
+  new Chart(document.getElementById('chart-victims'), {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: 'Killed',
+          data: YEARLY.map(d => d.killed),
+          backgroundColor: 'rgba(231,76,60,0.82)',
+          borderRadius: 3,
+          stack: 'v',
+        },
+        {
+          label: 'Injured',
+          data: YEARLY.map(d => d.injured),
+          backgroundColor: 'rgba(52,152,219,0.65)',
+          borderRadius: 3,
+          stack: 'v',
+        },
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { labels: { color: '#7080a0' } },
+        tooltip: {
+          backgroundColor: '#1a2234', borderColor: '#243050', borderWidth: 1,
+          callbacks: {
+            footer: items => `Total: ${fmt(items.reduce((s, i) => s + i.parsed.y, 0))}`
+          }
+        }
+      },
+      scales: {
+        x: { ticks: { color: '#7080a0' }, grid: { color: 'rgba(36,48,80,0.7)' }, stacked: true },
+        y: { ticks: { color: '#7080a0' }, grid: { color: 'rgba(36,48,80,0.7)' }, stacked: true }
+      }
+    }
+  });
+}
+
+/* ═══════════════════════════════════════════════════
+   TABLE
+═══════════════════════════════════════════════════ */
+function buildTable() {
+  const tbody = document.getElementById('tbl-body');
+  const max   = Math.max(...YEARLY.map(d => d.incidents));
+  [...YEARLY].reverse().forEach((row, i, arr) => {
+    const prev   = arr[i + 1];
+    const delta  = prev ? row.incidents - prev.incidents : null;
+    const ratio  = (row.killed / row.incidents).toFixed(2);
+    const total  = row.killed + row.injured;
+    const pct    = (row.incidents / max * 100).toFixed(0);
+    const cls    = row.incidents > 600 ? 'high-val' : row.incidents > 400 ? 'mid-val' : 'low-val';
+    const dHtml  = delta == null ? '<td>—</td>'
+      : delta > 0
+        ? `<td class="delta-pos">+${delta}</td>`
+        : `<td class="delta-neg">${delta}</td>`;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="year-col">${row.year}</td>
+      <td class="${cls}">${fmt(row.incidents)}<span class="sparkbar" style="width:${pct * 0.6}px"></span></td>
+      <td>${fmt(row.killed)}</td>
+      <td>${fmt(row.injured)}</td>
+      <td>${fmt(total)}</td>
+      <td>${ratio}</td>
+      ${dHtml}
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+/* ═══════════════════════════════════════════════════
+   NOTABLE EVENTS
+═══════════════════════════════════════════════════ */
+function buildEvents() {
+  const grid = document.getElementById('events-grid');
+  NOTABLE.sort((a, b) => b.killed - a.killed).forEach(ev => {
+    const card = document.createElement('div');
+    card.className = 'event-card';
+    card.innerHTML = `
+      <div class="event-date">${ev.date}</div>
+      <div class="event-name">${ev.name}</div>
+      <div class="event-location">${ev.loc}</div>
+      <div class="event-stats">
+        <span class="event-killed">⚫ ${ev.killed} killed</span>
+        <span class="event-injured">🔴 ${ev.injured} injured</span>
+      </div>
+    `;
+    grid.appendChild(card);
+  });
+}
+
+/* ═══════════════════════════════════════════════════
+   BOOT
+═══════════════════════════════════════════════════ */
+(function init() {
+  /* Timestamps */
+  const now = new Date();
+  const ts  = now.toLocaleString('en-US', {
+    weekday: 'short', year: 'numeric', month: 'short',
+    day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit'
+  });
+  document.getElementById('refresh-time').textContent = ts;
+  document.getElementById('footer-time').textContent  = ts;
+
+  /* Aggregate counters */
+  const totI = YEARLY.reduce((s, d) => s + d.incidents, 0);
+  const totK = YEARLY.reduce((s, d) => s + d.killed,    0);
+  const totJ = YEARLY.reduce((s, d) => s + d.injured,   0);
+
+  animateCount(document.getElementById('s-total'),   totI, 1600);
+  animateCount(document.getElementById('s-killed'),  totK, 1600);
+  animateCount(document.getElementById('s-injured'), totJ, 1600);
+  animateCount(document.getElementById('s-2024'),    587,  1200);
+
+  buildCharts();
+  buildTable();
+  buildEvents();
+  loadLive();
+})();
+</script>
+</body>
+</html>
