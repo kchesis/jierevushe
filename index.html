@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>U.S. Mass Shootings Dashboard</title>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="chart.min.js"></script>
   <style>
     :root {
       --bg: #080d18;
@@ -656,12 +656,7 @@ function buildCharts() {
         label: 'Incidents',
         data: YEARLY.map(d => d.incidents),
         borderColor: '#e74c3c',
-        backgroundColor: ctx => {
-          const g = ctx.chart.ctx.createLinearGradient(0, 0, 0, 280);
-          g.addColorStop(0, 'rgba(231,76,60,0.3)');
-          g.addColorStop(1, 'rgba(231,76,60,0)');
-          return g;
-        },
+        backgroundColor: 'rgba(231,76,60,0.15)',
         fill: true,
         tension: 0.4,
         pointRadius: 5,
