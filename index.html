@@ -328,27 +328,27 @@
     <div class="stat-card red">
       <div class="stat-label">Total Incidents</div>
       <div class="stat-value" id="s-total">0</div>
-      <div class="stat-sub">2013 – 2024 (GVA)</div>
+      <div class="stat-sub">2013 – 2025 (GVA)</div>
     </div>
     <div class="stat-card orange">
       <div class="stat-label">Total Killed</div>
       <div class="stat-value" id="s-killed">0</div>
-      <div class="stat-sub">2013 – 2024</div>
+      <div class="stat-sub">2013 – 2025</div>
     </div>
     <div class="stat-card blue">
-      <div class="stat-label">Total Injured</div>
-      <div class="stat-value" id="s-injured">0</div>
-      <div class="stat-sub">2013 – 2024</div>
+      <div class="stat-label">2025 Incidents</div>
+      <div class="stat-value" id="s-2025">0</div>
+      <div class="stat-sub">↓ 30.5% vs 2024 · The Trace/GVA</div>
     </div>
     <div class="stat-card green">
-      <div class="stat-label">2024 Incidents</div>
-      <div class="stat-value" id="s-2024">0</div>
-      <div class="stat-sub">↓ 10.5% vs 2023 (656)</div>
+      <div class="stat-label">2025 Killed</div>
+      <div class="stat-value" id="s-k2025">0</div>
+      <div class="stat-sub">358 killed · 1,843 injured</div>
     </div>
     <div class="stat-card purple">
-      <div class="stat-label">2026 YTD</div>
+      <div class="stat-label">2026 YTD Incidents</div>
       <div class="stat-value" id="s-ytd">—</div>
-      <div class="stat-sub" id="s-ytd-sub">live · Wikipedia</div>
+      <div class="stat-sub" id="s-ytd-sub">live · Wikipedia API</div>
     </div>
   </div>
 
@@ -358,7 +358,7 @@
 
     <!-- Full-width line chart -->
     <div class="chart-card span-12">
-      <h3>📈 Mass Shooting Incidents Per Year (2013–2024) <span class="badge">GVA</span></h3>
+      <h3>📈 Mass Shooting Incidents Per Year (2013–2025 + 2026 YTD live) <span class="badge">GVA</span></h3>
       <div class="chart-wrap" style="height:280px">
         <canvas id="chart-trend"></canvas>
       </div>
@@ -366,7 +366,7 @@
 
     <!-- Casualties grouped bar -->
     <div class="chart-card span-7">
-      <h3>💔 Killed vs. Injured Per Year (2020–2024)</h3>
+      <h3>💔 Killed vs. Injured Per Year (2020–2025)</h3>
       <div class="chart-wrap" style="height:280px">
         <canvas id="chart-casualties"></canvas>
       </div>
@@ -421,7 +421,7 @@
   <!-- ── ANNUAL TABLE ── -->
   <p class="section-title">Annual Data Table</p>
   <div class="table-card">
-    <h3>Yearly Summary · Gun Violence Archive Data</h3>
+    <h3>Yearly Summary · Gun Violence Archive Data (2025 = final; 2026 = live YTD)</h3>
     <table>
       <thead>
         <tr>
@@ -437,7 +437,7 @@
       </thead>
       <tbody id="tbl-body"></tbody>
     </table>
-    <p class="note">* Killed/Injured for 2013–2019 are estimates derived from GVA annual report ratios. 2020–2024 figures sourced from GVA reports and Wikipedia.</p>
+    <p class="note">* Killed/Injured for 2013–2019 are estimates derived from GVA annual report ratios. 2020–2024 figures sourced from GVA/Wikipedia. 2025 final figures from The Trace/GVA (Dec 2025). 2026 row appended live on each refresh.</p>
   </div>
 
   <!-- ── NOTABLE INCIDENTS ── -->
@@ -501,7 +501,10 @@ const YEARLY = [
   { year: 2022, incidents: 647,  killed: 636,  injured: 2651 },
   { year: 2023, incidents: 656,  killed: 756,  injured: 2723 },
   { year: 2024, incidents: 587,  killed: 712,  injured: 2389 },
+  { year: 2025, incidents: 408,  killed: 358,  injured: 1843 },
 ];
+/* Live-appended row for current year; populated by fetchWikiYear() */
+let LIVE_ROW = null;
 
 /* FBI Active Shooter data (different definition: intent-based, no minimum casualty count) */
 const FBI_ACTIVE = [
@@ -517,6 +520,7 @@ const FBI_ACTIVE = [
   { year: 2022, incidents: 50,  killed: null, injured: null },
   { year: 2023, incidents: 48,  killed: 105, injured: 139 },
   { year: 2024, incidents: 24,  killed: 23,  injured: 83  },
+  { year: 2025, incidents: null, killed: null, injured: null }, // not yet published
 ];
 
 /* Mother Jones (public rampage shootings only, 3+ killed excl. shooter) */
@@ -533,6 +537,7 @@ const MOTHER_JONES = [
   { year: 2022, incidents: 9  },
   { year: 2023, incidents: 16 },
   { year: 2024, incidents: 10 },
+  { year: 2025, incidents: 14 },
 ];
 
 const STATES = [
@@ -621,20 +626,69 @@ async function fetchWikiYear(year) {
   return { incidents: rows };
 }
 
+/* Global chart references so loadLive() can push new data in */
+const CHARTS = {};
+
 async function loadLive() {
   const statusEl = document.getElementById('fetch-status');
   try {
     const data = await fetchWikiYear(2026);
-    const el   = document.getElementById('s-ytd');
-    if (data.victims) {
-      animateCount(el, data.victims);
-      document.getElementById('s-ytd-sub').textContent = `${fmt(data.killed)} killed · ${fmt(data.injured)} inj.`;
-    } else if (data.incidents) {
-      el.textContent = '~' + data.incidents;
-      document.getElementById('s-ytd-sub').textContent = 'incident count · Wikipedia';
+    const ytdEl = document.getElementById('s-ytd');
+    const curYear = new Date().getFullYear();
+
+    let ytdIncidents = null, ytdKilled = null, ytdInjured = null;
+
+    if (data.victims != null) {
+      // Wikipedia returned a full Total row
+      ytdIncidents = data.killed + data.injured; // proxy: total victims
+      ytdKilled    = data.killed;
+      ytdInjured   = data.injured;
+      animateCount(ytdEl, data.victims);
+      document.getElementById('s-ytd-sub').textContent =
+        `${fmt(data.killed)} killed · ${fmt(data.injured)} inj.`;
+    } else if (data.incidents != null) {
+      ytdIncidents = data.incidents;
+      ytdEl.textContent = '~' + data.incidents;
+      document.getElementById('s-ytd-sub').textContent = 'incidents · Wikipedia';
     }
+
+    // Push 2026 YTD into charts if we got incident count
+    if (ytdIncidents != null) {
+      LIVE_ROW = { year: curYear, incidents: ytdIncidents, killed: ytdKilled, injured: ytdInjured, partial: true };
+      const label = `${curYear}*`;
+
+      // Trend & rolling & victims & compare charts all share same X labels
+      ['trend','rolling','victims','compare'].forEach(key => {
+        const ch = CHARTS[key];
+        if (!ch) return;
+        ch.data.labels.push(label);
+        ch.data.datasets.forEach(ds => {
+          if (key === 'victims') {
+            // stacked bar: dataset 0 = killed, dataset 1 = injured
+            const val = ds.label === 'Killed' ? ytdKilled : ytdInjured;
+            ds.data.push(val ?? 0);
+          } else if (key === 'compare') {
+            // only push to GVA dataset (index 0)
+            if (ds.label && ds.label.includes('GVA')) ds.data.push(ytdIncidents);
+            else ds.data.push(null);
+          } else {
+            ds.data.push(ytdIncidents);
+          }
+        });
+        ch.update();
+      });
+
+      // Also extend rolling avg manually
+      if (CHARTS.rolling) {
+        const allInc = YEARLY.map(d => d.incidents).concat(ytdIncidents);
+        CHARTS.rolling.data.datasets[1].data = rollingAvg(allInc, 3);
+        CHARTS.rolling.data.datasets[2].data = rollingAvg(allInc, 5);
+        CHARTS.rolling.update();
+      }
+    }
+
     statusEl.className = 'fetch-ok';
-    statusEl.textContent = '· live data loaded ✓';
+    statusEl.textContent = '· 2026 live data loaded ✓';
   } catch (e) {
     statusEl.className = 'fetch-err';
     statusEl.textContent = '· live fetch unavailable';
@@ -648,7 +702,7 @@ function buildCharts() {
   const labels = YEARLY.map(d => d.year);
 
   /* 1 — Trend line */
-  new Chart(document.getElementById('chart-trend'), {
+  CHARTS.trend = new Chart(document.getElementById('chart-trend'), {
     type: 'line',
     data: {
       labels,
@@ -678,8 +732,10 @@ function buildCharts() {
           borderWidth: 1,
           callbacks: {
             afterLabel: ctx => {
-              const d = YEARLY[ctx.dataIndex];
-              return [`Killed: ${fmt(d.killed)}`, `Injured: ${fmt(d.injured)}`];
+              const d = YEARLY[ctx.dataIndex] || LIVE_ROW;
+              if (!d) return [];
+              const suffix = d.partial ? ' (YTD)' : '';
+              return [`Killed: ${fmt(d.killed)}${suffix}`, `Injured: ${fmt(d.injured)}${suffix}`];
             }
           }
         }
@@ -691,9 +747,9 @@ function buildCharts() {
     }
   });
 
-  /* 2 — Casualties grouped bar (2020–2024) */
+  /* 2 — Casualties grouped bar (2020–2025) */
   const recent = YEARLY.filter(d => d.year >= 2020);
-  new Chart(document.getElementById('chart-casualties'), {
+  CHARTS.casualties = new Chart(document.getElementById('chart-casualties'), {
     type: 'bar',
     data: {
       labels: recent.map(d => d.year),
@@ -719,9 +775,9 @@ function buildCharts() {
     { label: '2013–2016 (early)', val: YEARLY.filter(d => d.year <= 2016).reduce((s,d) => s+d.incidents, 0) },
     { label: '2017–2019 (mid)',   val: YEARLY.filter(d => d.year >= 2017 && d.year <= 2019).reduce((s,d) => s+d.incidents, 0) },
     { label: '2020–2021 (surge)', val: YEARLY.filter(d => d.year >= 2020 && d.year <= 2021).reduce((s,d) => s+d.incidents, 0) },
-    { label: '2022–2024 (recent)',val: YEARLY.filter(d => d.year >= 2022).reduce((s,d) => s+d.incidents, 0) },
+    { label: '2022–2025 (recent)',val: YEARLY.filter(d => d.year >= 2022).reduce((s,d) => s+d.incidents, 0) },
   ];
-  new Chart(document.getElementById('chart-era'), {
+  CHARTS.era = new Chart(document.getElementById('chart-era'), {
     type: 'doughnut',
     data: {
       labels: eras.map(e => e.label),
@@ -772,7 +828,7 @@ function buildCharts() {
 
   /* 5 — Rolling avg */
   const inc = YEARLY.map(d => d.incidents);
-  new Chart(document.getElementById('chart-rolling'), {
+  CHARTS.rolling = new Chart(document.getElementById('chart-rolling'), {
     type: 'line',
     data: {
       labels,
@@ -822,7 +878,7 @@ function buildCharts() {
   });
 
   /* 6 — Definition comparison */
-  new Chart(document.getElementById('chart-compare'), {
+  CHARTS.compare = new Chart(document.getElementById('chart-compare'), {
     type: 'line',
     data: {
       labels,
@@ -865,7 +921,7 @@ function buildCharts() {
   });
 
   /* 7 — Total victims stacked area */
-  new Chart(document.getElementById('chart-victims'), {
+  CHARTS.victims = new Chart(document.getElementById('chart-victims'), {
     type: 'bar',
     data: {
       labels,
@@ -977,8 +1033,8 @@ function buildEvents() {
 
   animateCount(document.getElementById('s-total'),   totI, 1600);
   animateCount(document.getElementById('s-killed'),  totK, 1600);
-  animateCount(document.getElementById('s-injured'), totJ, 1600);
-  animateCount(document.getElementById('s-2024'),    587,  1200);
+  animateCount(document.getElementById('s-2025'),    408,  1200);
+  animateCount(document.getElementById('s-k2025'),   358,  1200);
 
   buildCharts();
   buildTable();
